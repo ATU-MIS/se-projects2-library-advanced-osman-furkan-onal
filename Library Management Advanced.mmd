@@ -1,0 +1,45 @@
+sequenceDiagram
+    actor Üye
+    participant LC as GUI / Library Controller (LC)
+    participant LoanService as Loan Service
+    participant MemberRepo as Database - MemberRepo
+    participant LoanRepo as Database - LoanRepo
+    participant BookRepo as Database - BookRepo
+
+    Üye ->> LC: odunc_al(isbn)
+    LC ->> LoanService: odunc_al(uye_id, isbn)
+
+    %% Üye bilgisi alınır
+    LoanService ->> MemberRepo: uyeyi_getir(uye_id)
+    MemberRepo -->> LoanService: uye
+
+    %% Gecikmiş ödünç kontrolü
+    LoanService ->> LoanRepo: gecikmis_odunc_var_mi(uye_id)
+    LoanRepo -->> LoanService: boolean
+
+    alt Gecikmiş kitap var
+        LoanService -->> LC: hata("Gecikmiş kitabınız var")
+        LC -->> Üye: "Ödünç alma işlemi reddedildi"
+    else Gecikmiş kitap yok
+        %% Kitap bilgisi alınır
+        LoanService ->> BookRepo: kitap_getir(isbn)
+        BookRepo -->> LoanService: kitap
+
+        %% Stok kontrolü
+        alt Kitap stokta yok
+            LoanService -->> LC: hata("Kitap stokta yok")
+            LC -->> Üye: "Ödünç alma işlemi başarısız"
+        else Kitap stokta mevcut
+            LoanService ->> LoanService: uygun_mu(kitap)
+
+            %% Ödünç kaydı oluşturma
+            LoanService ->> LoanRepo: odunc_kaydi_olustur(uye_id, isbn)
+            LoanRepo -->> LoanService: odunc_kaydi
+
+            %% Kitap durumu güncelleme
+            LoanService ->> BookRepo: kitap_durum_guncelle(isbn, "ödünçte")
+
+            LoanService -->> LC: basarili()
+            LC -->> Üye: "Ödünç işlemi başarılı"
+        end
+    end
